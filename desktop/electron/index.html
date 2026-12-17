@@ -1,0 +1,901 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PowerPilot</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background: #0f172a;
+            color: #f8fafc;
+            font-family: Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 25px;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 520px;
+            padding: 32px;
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 18px;
+        }
+
+        h1 {
+            margin-bottom: 5px;
+        }
+
+        h3 {
+            margin-top: 20px;
+        }
+
+        .subtitle {
+            color: #94a3b8;
+            margin-bottom: 30px;
+        }
+
+        .actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+
+        .action {
+            padding: 18px 10px;
+            border: 1px solid #475569;
+            background: #0f172a;
+            color: white;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .action:hover {
+            border-color: #3b82f6;
+        }
+
+        .action.selected {
+            border: 2px solid #3b82f6;
+            background: #1e3a8a;
+        }
+
+        .action h3 {
+            margin: 0 0 7px;
+        }
+
+        .action p {
+            color: #94a3b8;
+            font-size: 12px;
+            margin: 0;
+        }
+
+        input {
+            width: 100%;
+            padding: 14px;
+            margin-top: 15px;
+            background: #0f172a;
+            border: 1px solid #475569;
+            color: white;
+            border-radius: 8px;
+            font-size: 15px;
+            outline: none;
+        }
+
+        input:focus {
+            border-color: #3b82f6;
+        }
+
+        input:disabled {
+            opacity: 0.5;
+        }
+
+        button {
+            cursor: pointer;
+        }
+
+        .primary,
+        .cancel {
+            width: 100%;
+            padding: 14px;
+            margin-top: 12px;
+            border: none;
+            border-radius: 8px;
+            font-weight: bold;
+        }
+
+        .primary {
+            background: #2563eb;
+            color: white;
+        }
+
+        .primary:hover {
+            background: #1d4ed8;
+        }
+
+        .cancel {
+            background: #dc2626;
+            color: white;
+        }
+
+        .cancel:hover {
+            background: #b91c1c;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .timer {
+            text-align: center;
+            font-size: 38px;
+            font-weight: bold;
+            margin-top: 25px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .status {
+            text-align: center;
+            color: #94a3b8;
+            font-size: 13px;
+        }
+
+        .connection-section {
+            margin-top: 28px;
+            padding-top: 20px;
+            border-top: 1px solid #334155;
+        }
+
+        .connection-section h3 {
+            margin-top: 0;
+            margin-bottom: 8px;
+        }
+
+        .connection-section .subtitle {
+            margin-bottom: 15px;
+            font-size: 13px;
+        }
+
+        .connection-btn {
+            width: 100%;
+            padding: 13px;
+            margin-top: 12px;
+            background: #059669;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-weight: bold;
+        }
+
+        .connection-btn:hover {
+            background: #047857;
+        }
+
+        .scan-video {
+            display: none;
+            width: 100%;
+            max-height: 260px;
+            margin-top: 14px;
+            border-radius: 10px;
+            background: #020617;
+            object-fit: cover;
+        }
+
+        .scan-video.active {
+            display: block;
+        }
+
+        .scan-help {
+            color: #94a3b8;
+            font-size: 12px;
+            line-height: 1.5;
+            margin-top: 8px;
+        }
+
+        .connection-status {
+            margin-top: 12px;
+            font-size: 13px;
+            color: #94a3b8;
+            text-align: center;
+            overflow-wrap: anywhere;
+        }
+
+        .connection-status.success {
+            color: #34d399;
+        }
+
+        .connection-status.error {
+            color: #f87171;
+        }
+
+        @media (max-width: 480px) {
+            body {
+                padding: 12px;
+            }
+
+            .container {
+                padding: 22px;
+            }
+
+            .timer {
+                font-size: 32px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="container">
+
+        <h1>⚡ PowerPilot</h1>
+        <p class="subtitle">Your PC. Your Control.</p>
+
+        <h3>Select Power Action</h3>
+
+        <div class="actions">
+
+            <button class="action selected" data-action="shutdown">
+                <h3>⏻ Shutdown</h3>
+                <p>Turn off your PC</p>
+            </button>
+
+            <button class="action" data-action="restart">
+                <h3>↻ Restart</h3>
+                <p>Restart Windows</p>
+            </button>
+
+            <button class="action" data-action="sleep">
+                <h3>☾ Sleep</h3>
+                <p>Pause your PC</p>
+            </button>
+
+            <button class="action" data-action="hibernate">
+                <h3>▣ Hibernate</h3>
+                <p>Save your session</p>
+            </button>
+
+        </div>
+
+        <input
+            type="number"
+            id="minutes"
+            min="1"
+            max="10080"
+            value="60"
+            placeholder="Minutes"
+        >
+
+        <button class="primary" id="startBtn">
+            Schedule Shutdown
+        </button>
+
+        <button class="cancel" id="cancelBtn">
+            Cancel Scheduled Action
+        </button>
+
+        <div class="timer" id="timer">--:--:--</div>
+
+        <p class="status" id="status">
+            No scheduled action
+        </p>
+
+        <!-- DEVICE CONNECTION -->
+
+        <div class="connection-section">
+
+            <h3>🔗 Connect Device</h3>
+
+            <p class="subtitle">
+                Connect this PC to your PowerPilot account.
+            </p>
+
+            <input
+                type="url"
+                id="backendUrl"
+                value="http://localhost:5000"
+                placeholder="Backend URL"
+            >
+
+            <button class="connection-btn" id="scanQrBtn" type="button">
+                Scan Pairing QR Code
+            </button>
+
+            <video id="qrVideo" class="scan-video" autoplay muted playsinline></video>
+            <p id="scanHelp" class="scan-help">
+                Use your PC camera to scan the QR code shown on your PowerPilot dashboard.
+            </p>
+            <button class="connection-btn" id="stopScanBtn" type="button" style="display:none;background:#475569;">
+                Stop Camera
+            </button>
+
+            <input
+                type="text"
+                id="pairingCode"
+                placeholder="Enter 10-character pairing code"
+                maxlength="10"
+                autocomplete="off"
+            >
+
+            <button class="connection-btn" id="connectBtn">
+                Connect Device
+            </button>
+
+            <p class="connection-status" id="connectionStatus">
+                Device not connected
+            </p>
+
+        </div>
+
+    </div>
+
+    <script>
+
+        // ==========================================
+        // APPLICATION STATE
+        // ==========================================
+
+        let selectedAction = "shutdown";
+        let countdownInterval = null;
+
+
+        // ==========================================
+        // DOM ELEMENTS
+        // ==========================================
+
+        const actionButtons =
+            document.querySelectorAll(".action");
+
+        const minutesInput =
+            document.getElementById("minutes");
+
+        const startBtn =
+            document.getElementById("startBtn");
+
+        const cancelBtn =
+            document.getElementById("cancelBtn");
+
+        const timerDisplay =
+            document.getElementById("timer");
+
+        const statusDisplay =
+            document.getElementById("status");
+
+        const backendUrlInput =
+            document.getElementById("backendUrl");
+
+        const pairingCodeInput =
+            document.getElementById("pairingCode");
+
+        const connectBtn =
+            document.getElementById("connectBtn");
+
+        const scanQrBtn = document.getElementById("scanQrBtn");
+        const stopScanBtn = document.getElementById("stopScanBtn");
+        const qrVideo = document.getElementById("qrVideo");
+        const scanHelp = document.getElementById("scanHelp");
+        let qrStream = null;
+        let qrScanTimer = null;
+
+        const connectionStatus =
+            document.getElementById("connectionStatus");
+
+
+        // ==========================================
+        // CHECK ELECTRON API
+        // ==========================================
+
+        function checkPowerPilotAPI() {
+
+            if (!window.powerPilot) {
+                throw new Error(
+                    "PowerPilot Electron API is unavailable. Check preload.js."
+                );
+            }
+
+        }
+
+
+        // ==========================================
+        // UPDATE POWER BUTTON TEXT
+        // ==========================================
+
+        function updateButtonText() {
+
+            const names = {
+                shutdown: "Schedule Shutdown",
+                restart: "Schedule Restart",
+                sleep: "Sleep Now",
+                hibernate: "Hibernate Now"
+            };
+
+            startBtn.textContent = names[selectedAction];
+
+            minutesInput.disabled =
+                selectedAction === "sleep" ||
+                selectedAction === "hibernate";
+
+        }
+
+
+        // ==========================================
+        // SELECT POWER ACTION
+        // ==========================================
+
+        actionButtons.forEach(button => {
+
+            button.addEventListener("click", () => {
+
+                actionButtons.forEach(item => {
+                    item.classList.remove("selected");
+                });
+
+                button.classList.add("selected");
+
+                selectedAction = button.dataset.action;
+
+                updateButtonText();
+
+            });
+
+        });
+
+
+        // ==========================================
+        // COUNTDOWN TIMER
+        // ==========================================
+
+        function startCountdown(seconds) {
+
+            clearInterval(countdownInterval);
+
+            const endTime = Date.now() + seconds * 1000;
+
+            function update() {
+
+                const remaining = Math.max(
+                    0,
+                    Math.ceil((endTime - Date.now()) / 1000)
+                );
+
+                const hours = Math.floor(remaining / 3600);
+
+                const minutes = Math.floor(
+                    (remaining % 3600) / 60
+                );
+
+                const secs = remaining % 60;
+
+                timerDisplay.textContent =
+                    String(hours).padStart(2, "0") + ":" +
+                    String(minutes).padStart(2, "0") + ":" +
+                    String(secs).padStart(2, "0");
+
+                if (remaining === 0) {
+
+                    clearInterval(countdownInterval);
+                    countdownInterval = null;
+
+                    statusDisplay.textContent =
+                        "Scheduled action time reached.";
+
+                }
+
+            }
+
+            update();
+
+            countdownInterval = setInterval(update, 1000);
+
+        }
+
+
+        // ==========================================
+        // RESTORE SCHEDULED ACTION
+        // ==========================================
+
+        async function restoreScheduledAction() {
+
+            try {
+
+                checkPowerPilotAPI();
+
+                const state =
+                    await window.powerPilot.getScheduledAction();
+
+                if (!state) {
+                    return;
+                }
+
+                const executeAt = Number(state.executeAt);
+
+                const remainingSeconds = Math.ceil(
+                    (executeAt - Date.now()) / 1000
+                );
+
+                if (
+                    !Number.isFinite(executeAt) ||
+                    remainingSeconds <= 0
+                ) {
+                    return;
+                }
+
+                selectedAction = state.action;
+
+                actionButtons.forEach(button => {
+
+                    button.classList.toggle(
+                        "selected",
+                        button.dataset.action === state.action
+                    );
+
+                });
+
+                updateButtonText();
+
+                startCountdown(remainingSeconds);
+
+                statusDisplay.textContent =
+                    `${state.action} is scheduled`;
+
+            } catch (error) {
+
+                console.error(
+                    "Could not restore timer:",
+                    error
+                );
+
+            }
+
+        }
+
+
+        // ==========================================
+        // START POWER ACTION
+        // ==========================================
+
+        startBtn.addEventListener("click", async () => {
+
+            try {
+
+                checkPowerPilotAPI();
+
+                startBtn.disabled = true;
+
+                if (
+                    selectedAction === "shutdown" ||
+                    selectedAction === "restart"
+                ) {
+
+                    const minutes = Number(minutesInput.value);
+
+                    if (
+                        !Number.isInteger(minutes) ||
+                        minutes < 1 ||
+                        minutes > 10080
+                    ) {
+
+                        throw new Error(
+                            "Enter a duration between 1 and 10080 minutes."
+                        );
+
+                    }
+
+                    const result =
+                        selectedAction === "shutdown"
+                            ? await window.powerPilot.scheduleShutdown(minutes)
+                            : await window.powerPilot.scheduleRestart(minutes);
+
+                    if (
+                        !result ||
+                        !Number.isFinite(Number(result.seconds)) ||
+                        Number(result.seconds) <= 0
+                    ) {
+                        throw new Error("Invalid scheduling response.");
+                    }
+
+                    startCountdown(Number(result.seconds));
+
+                    statusDisplay.textContent = result.message;
+
+                } else {
+
+                    const confirmed = confirm(
+                        `Are you sure you want to ${selectedAction} your PC now? Save your work first.`
+                    );
+
+                    if (!confirmed) {
+                        return;
+                    }
+
+                    const result =
+                        selectedAction === "sleep"
+                            ? await window.powerPilot.sleepPC()
+                            : await window.powerPilot.hibernatePC();
+
+                    clearInterval(countdownInterval);
+                    countdownInterval = null;
+
+                    timerDisplay.textContent = "--:--:--";
+
+                    statusDisplay.textContent = result.message;
+
+                }
+
+            } catch (error) {
+
+                alert(error.message);
+
+            } finally {
+
+                startBtn.disabled = false;
+
+            }
+
+        });
+
+
+        // ==========================================
+        // CANCEL POWER ACTION
+        // ==========================================
+
+        cancelBtn.addEventListener("click", async () => {
+
+            try {
+
+                checkPowerPilotAPI();
+
+                cancelBtn.disabled = true;
+
+                const result =
+                    await window.powerPilot.cancelPowerAction();
+
+                clearInterval(countdownInterval);
+                countdownInterval = null;
+
+                timerDisplay.textContent = "--:--:--";
+
+                statusDisplay.textContent = result.message;
+
+            } catch (error) {
+
+                alert(error.message);
+
+            } finally {
+
+                cancelBtn.disabled = false;
+
+            }
+
+        });
+
+
+        // ==========================================
+        // CONNECT DEVICE
+        // ==========================================
+
+        // ==========================================
+        // QR CODE CAMERA SCANNER
+        // ==========================================
+
+        function stopQrScanner() {
+            if (qrScanTimer) {
+                clearInterval(qrScanTimer);
+                qrScanTimer = null;
+            }
+
+            if (qrStream) {
+                qrStream.getTracks().forEach((track) => track.stop());
+                qrStream = null;
+            }
+
+            qrVideo.srcObject = null;
+            qrVideo.classList.remove("active");
+            stopScanBtn.style.display = "none";
+            scanQrBtn.disabled = false;
+            scanQrBtn.textContent = "Scan Pairing QR Code";
+        }
+
+        scanQrBtn.addEventListener("click", async () => {
+            try {
+                if (!("BarcodeDetector" in window)) {
+                    throw new Error(
+                        "QR scanning is not supported by this Electron version. Enter the pairing code manually."
+                    );
+                }
+
+                if (!navigator.mediaDevices?.getUserMedia) {
+                    throw new Error(
+                        "Camera access is unavailable. Enter the pairing code manually."
+                    );
+                }
+
+                scanQrBtn.disabled = true;
+                scanQrBtn.textContent = "Opening camera...";
+                connectionStatus.className = "connection-status";
+                connectionStatus.textContent = "Allow camera access, then point it at the dashboard QR code.";
+
+                const detector = new BarcodeDetector({
+                    formats: ["qr_code"]
+                });
+
+                qrStream = await navigator.mediaDevices.getUserMedia({
+                    audio: false,
+                    video: true
+                });
+
+                qrVideo.srcObject = qrStream;
+                qrVideo.classList.add("active");
+                stopScanBtn.style.display = "block";
+                await qrVideo.play();
+
+                scanQrBtn.textContent = "Scanning...";
+                scanQrTimer = setInterval(async () => {
+                    if (!qrVideo.videoWidth || !qrVideo.videoHeight) return;
+
+                    try {
+                        const results = await detector.detect(qrVideo);
+                        if (!results.length) return;
+
+                        const payload = JSON.parse(results[0].rawValue);
+
+                        if (
+                            payload?.type !== "powerpilot-pair" ||
+                            typeof payload.backendUrl !== "string" ||
+                            typeof payload.code !== "string" ||
+                            !/^[A-Z0-9]{10}$/.test(payload.code.toUpperCase())
+                        ) {
+                            throw new Error("This QR code is not a valid PowerPilot pairing code.");
+                        }
+
+                        const parsedBackend = new URL(payload.backendUrl);
+                        if (!["http:", "https:"].includes(parsedBackend.protocol)) {
+                            throw new Error("The QR code contains an invalid backend URL.");
+                        }
+
+                        backendUrlInput.value = payload.backendUrl;
+                        pairingCodeInput.value = payload.code.toUpperCase();
+                        stopQrScanner();
+
+                        connectionStatus.className = "connection-status success";
+                        connectionStatus.textContent = "QR scanned. Confirm by clicking Connect Device.";
+                    } catch (error) {
+                        if (error instanceof SyntaxError || error.message.includes("not a valid") || error.message.includes("invalid backend")) {
+                            stopQrScanner();
+                            connectionStatus.className = "connection-status error";
+                            connectionStatus.textContent = error.message || "Invalid PowerPilot QR code.";
+                        }
+                    }
+                }, 350);
+
+            } catch (error) {
+                stopQrScanner();
+                connectionStatus.className = "connection-status error";
+                connectionStatus.textContent = error.message;
+                scanHelp.textContent = "If camera scanning is unavailable, use the one-time pairing code below.";
+            }
+        });
+
+        stopScanBtn.addEventListener("click", () => {
+            stopQrScanner();
+            connectionStatus.textContent = "Camera stopped.";
+        });
+
+        connectBtn.addEventListener("click", async () => {
+
+            const backendUrl = backendUrlInput.value.trim();
+
+            const pairingCode = pairingCodeInput.value.trim().toUpperCase();
+
+            try {
+
+                if (!backendUrl || !pairingCode) {
+                    throw new Error(
+                        "Please enter backend URL and pairing code."
+                    );
+                }
+
+                if (!/^[A-Z0-9]{10}$/.test(pairingCode)) {
+                    throw new Error("Pairing code must contain 10 letters or numbers.");
+                }
+
+                let parsedURL;
+
+                try {
+                    parsedURL = new URL(backendUrl);
+                } catch {
+                    throw new Error("Please enter a valid backend URL.");
+                }
+
+                if (
+                    parsedURL.protocol !== "http:" &&
+                    parsedURL.protocol !== "https:"
+                ) {
+                    throw new Error(
+                        "Backend URL must use HTTP or HTTPS."
+                    );
+                }
+
+                checkPowerPilotAPI();
+
+                if (
+                    typeof window.powerPilot.connectDevice !== "function"
+                ) {
+                    throw new Error(
+                        "connectDevice is missing from preload.js."
+                    );
+                }
+
+                connectBtn.disabled = true;
+                connectBtn.textContent = "Connecting...";
+
+                connectionStatus.className = "connection-status";
+
+                connectionStatus.textContent =
+                    "Connecting to PowerPilot server...";
+
+                const result =
+                    await window.powerPilot.pairDevice(
+                        backendUrl,
+                        pairingCode
+                    );
+
+                if (!result || result.success !== true) {
+                    throw new Error(
+                        result?.message || "Device connection failed."
+                    );
+                }
+
+                connectionStatus.className =
+                    "connection-status success";
+
+                connectionStatus.textContent =
+                    result.message || "Device connected successfully.";
+
+                // Clear the one-time pairing code after successful connection.
+                pairingCodeInput.value = "";
+                stopQrScanner();
+
+            } catch (error) {
+
+                connectionStatus.className =
+                    "connection-status error";
+
+                connectionStatus.textContent = error.message;
+
+            } finally {
+
+                connectBtn.disabled = false;
+                connectBtn.textContent = "Connect Device";
+
+            }
+
+        });
+
+
+        // ==========================================
+        // INITIALIZE APPLICATION
+        // ==========================================
+
+        window.addEventListener("beforeunload", stopQrScanner);
+        updateButtonText();
+
+        restoreScheduledAction();
+
+    </script>
+
+</body>
+</html>
+ 
