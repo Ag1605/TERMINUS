@@ -4,7 +4,7 @@ import crypto from "crypto";
 const cookieOptions = {
     httpOnly: false,
     secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
     path: "/"
 };
 

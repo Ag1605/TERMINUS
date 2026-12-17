@@ -19,7 +19,6 @@ import {
     hashToken
 } from "../utils/tokenUtils.js";
 
-// Initialize router BEFORE defining any routes
 const router = express.Router();
 
 // ==========================================
@@ -28,6 +27,8 @@ const router = express.Router();
 
 const ACCESS_TOKEN_TIME = 15 * 60 * 1000;
 const REFRESH_TOKEN_TIME = 7 * 24 * 60 * 60 * 1000;
+
+const isProduction = process.env.NODE_ENV === "production";
 
 const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -49,16 +50,16 @@ const refreshLimiter = rateLimit({
 
 const accessCookieOptions = {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
     path: "/",
     maxAge: ACCESS_TOKEN_TIME
 };
 
 const refreshCookieOptions = {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
     path: "/api/auth",
     maxAge: REFRESH_TOKEN_TIME
 };
@@ -67,9 +68,7 @@ const refreshCookieOptions = {
 // HELPER FUNCTIONS
 // ==========================================
 
-// Create session and issue authentication cookies
 const createUserSession = async (user, req, res) => {
-
     const refreshToken = generateRefreshToken();
 
     await Session.create({
@@ -84,33 +83,22 @@ const createUserSession = async (user, req, res) => {
         user._id.toString()
     );
 
-    res.cookie(
-        "accessToken",
-        accessToken,
-        accessCookieOptions
-    );
-
-    res.cookie(
-        "refreshToken",
-        refreshToken,
-        refreshCookieOptions
-    );
+    res.cookie("accessToken", accessToken, accessCookieOptions);
+    res.cookie("refreshToken", refreshToken, refreshCookieOptions);
 };
 
-// Clear authentication cookies
 const clearAuthCookies = (res) => {
-
     res.clearCookie("accessToken", {
         httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
+        secure: isProduction,
+        sameSite: isProduction ? "none" : "lax",
         path: "/"
     });
 
     res.clearCookie("refreshToken", {
         httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
+        secure: isProduction,
+        sameSite: isProduction ? "none" : "lax",
         path: "/api/auth"
     });
 };
@@ -119,10 +107,7 @@ const clearAuthCookies = (res) => {
 // CSRF PROTECTION
 // ==========================================
 
-// Obtain CSRF token before state-changing requests
 router.get("/csrf", issueCsrfToken);
-
-// Protect state-changing authentication requests
 router.use(csrfMiddleware);
 
 // ==========================================
@@ -130,9 +115,7 @@ router.use(csrfMiddleware);
 // ==========================================
 
 router.post("/register", authLimiter, async (req, res) => {
-
     try {
-
         const { name, email, password } = req.body;
 
         if (
@@ -184,7 +167,6 @@ router.post("/register", authLimiter, async (req, res) => {
         });
 
     } catch (error) {
-
         if (error.code === 11000) {
             return res.status(409).json({
                 success: false,
@@ -206,9 +188,7 @@ router.post("/register", authLimiter, async (req, res) => {
 // ==========================================
 
 router.post("/login", authLimiter, async (req, res) => {
-
     try {
-
         const { email, password } = req.body;
 
         if (
@@ -251,7 +231,6 @@ router.post("/login", authLimiter, async (req, res) => {
         });
 
     } catch (error) {
-
         console.error("Login error:", error.message);
 
         return res.status(500).json({
@@ -266,13 +245,10 @@ router.post("/login", authLimiter, async (req, res) => {
 // ==========================================
 
 router.post("/refresh", refreshLimiter, async (req, res) => {
-
     try {
-
         const oldRefreshToken = req.cookies?.refreshToken;
 
         if (!oldRefreshToken) {
-
             clearAuthCookies(res);
 
             return res.status(401).json({
@@ -286,7 +262,6 @@ router.post("/refresh", refreshLimiter, async (req, res) => {
         const newRefreshToken = generateRefreshToken();
         const newTokenHash = hashToken(newRefreshToken);
 
-        // Atomically rotate the existing session token
         const session = await Session.findOneAndUpdate(
             {
                 tokenHash: oldTokenHash,
@@ -305,7 +280,6 @@ router.post("/refresh", refreshLimiter, async (req, res) => {
         );
 
         if (!session) {
-
             clearAuthCookies(res);
 
             return res.status(401).json({
@@ -317,7 +291,6 @@ router.post("/refresh", refreshLimiter, async (req, res) => {
         const user = await User.findById(session.userId);
 
         if (!user) {
-
             await Session.updateOne(
                 { _id: session._id },
                 { $set: { revokedAt: new Date() } }
@@ -335,17 +308,8 @@ router.post("/refresh", refreshLimiter, async (req, res) => {
             user._id.toString()
         );
 
-        res.cookie(
-            "accessToken",
-            newAccessToken,
-            accessCookieOptions
-        );
-
-        res.cookie(
-            "refreshToken",
-            newRefreshToken,
-            refreshCookieOptions
-        );
+        res.cookie("accessToken", newAccessToken, accessCookieOptions);
+        res.cookie("refreshToken", newRefreshToken, refreshCookieOptions);
 
         return res.status(200).json({
             success: true,
@@ -353,7 +317,6 @@ router.post("/refresh", refreshLimiter, async (req, res) => {
         });
 
     } catch (error) {
-
         console.error("Refresh error:", error.message);
 
         return res.status(500).json({
@@ -368,7 +331,6 @@ router.post("/refresh", refreshLimiter, async (req, res) => {
 // ==========================================
 
 router.get("/me", authMiddleware, (req, res) => {
-
     return res.status(200).json({
         success: true,
         user: {
@@ -384,9 +346,7 @@ router.get("/me", authMiddleware, (req, res) => {
 // ==========================================
 
 router.get("/sessions", authMiddleware, async (req, res) => {
-
     try {
-
         const sessions = await Session.find({
             userId: req.user._id,
             revokedAt: null,
@@ -401,7 +361,6 @@ router.get("/sessions", authMiddleware, async (req, res) => {
         });
 
     } catch (error) {
-
         console.error("Session listing error:", error.message);
 
         return res.status(500).json({
@@ -419,9 +378,7 @@ router.post(
     "/sessions/:sessionId/revoke",
     authMiddleware,
     async (req, res) => {
-
         try {
-
             const { sessionId } = req.params;
 
             if (!Types.ObjectId.isValid(sessionId)) {
@@ -438,9 +395,7 @@ router.post(
                     revokedAt: null
                 },
                 {
-                    $set: {
-                        revokedAt: new Date()
-                    }
+                    $set: { revokedAt: new Date() }
                 },
                 { new: true }
             );
@@ -458,7 +413,6 @@ router.post(
             });
 
         } catch (error) {
-
             console.error("Session revocation error:", error.message);
 
             return res.status(500).json({
@@ -477,9 +431,7 @@ router.post(
     "/sessions/revoke-others",
     authMiddleware,
     async (req, res) => {
-
         try {
-
             const refreshToken = req.cookies?.refreshToken;
 
             if (!refreshToken) {
@@ -498,9 +450,7 @@ router.post(
                     revokedAt: null
                 },
                 {
-                    $set: {
-                        revokedAt: new Date()
-                    }
+                    $set: { revokedAt: new Date() }
                 }
             );
 
@@ -510,7 +460,6 @@ router.post(
             });
 
         } catch (error) {
-
             console.error("Revoke other sessions error:", error.message);
 
             return res.status(500).json({
@@ -526,22 +475,17 @@ router.post(
 // ==========================================
 
 router.post("/logout", async (req, res) => {
-
     try {
-
         const refreshToken = req.cookies?.refreshToken;
 
         if (refreshToken) {
-
             await Session.updateOne(
                 {
                     tokenHash: hashToken(refreshToken),
                     revokedAt: null
                 },
                 {
-                    $set: {
-                        revokedAt: new Date()
-                    }
+                    $set: { revokedAt: new Date() }
                 }
             );
         }
@@ -554,7 +498,6 @@ router.post("/logout", async (req, res) => {
         });
 
     } catch (error) {
-
         console.error("Logout error:", error.message);
 
         clearAuthCookies(res);
