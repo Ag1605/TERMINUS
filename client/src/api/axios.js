@@ -17,38 +17,50 @@ const refreshApi = axios.create({
     withCredentials: true
 });
 
-// Read a browser cookie
-const getCookie = (name) => {
-    const cookies = document.cookie.split("; ");
+// Keep the CSRF token in memory.
+// Do not use document.cookie because the backend
+// and frontend are hosted on different domains.
+let csrfToken = null;
+let csrfPromise = null;
 
-    const cookie = cookies.find((item) =>
-        item.startsWith(`${name}=`)
-    );
-
-    return cookie ? cookie.substring(name.length + 1) : null;
-};
-
-// Obtain CSRF token if it does not exist
+// Get a CSRF token from the backend
 const ensureCsrfToken = async () => {
-    let token = getCookie("csrfToken");
-
-    if (!token) {
-        await refreshApi.get("/api/auth/csrf");
-        token = getCookie("csrfToken");
+    if (csrfToken) {
+        return csrfToken;
     }
 
-    if (!token) {
-        throw new Error("Could not obtain CSRF token");
+    if (!csrfPromise) {
+        csrfPromise = refreshApi
+            .get("/api/auth/csrf")
+            .then((response) => {
+                const token = response.data?.csrfToken;
+
+                if (!token) {
+                    throw new Error("CSRF token not received");
+                }
+
+                csrfToken = token;
+
+                return csrfToken;
+            })
+            .finally(() => {
+                csrfPromise = null;
+            });
     }
 
-    return token;
+    return csrfPromise;
 };
 
-// Automatically attach CSRF header to unsafe requests
+// Attach CSRF token to requests that modify data
 api.interceptors.request.use(async (config) => {
     const method = config.method?.toLowerCase();
 
-    const unsafeMethods = ["post", "put", "patch", "delete"];
+    const unsafeMethods = [
+        "post",
+        "put",
+        "patch",
+        "delete"
+    ];
 
     if (unsafeMethods.includes(method)) {
         const token = await ensureCsrfToken();
@@ -59,9 +71,9 @@ api.interceptors.request.use(async (config) => {
     return config;
 });
 
+// Handle access-token refresh
 let refreshPromise = null;
 
-// Automatically refresh expired access tokens
 api.interceptors.response.use(
     (response) => response,
 
@@ -79,14 +91,14 @@ api.interceptors.response.use(
             try {
                 if (!refreshPromise) {
                     refreshPromise = (async () => {
-                        const csrfToken = await ensureCsrfToken();
+                        const token = await ensureCsrfToken();
 
                         return refreshApi.post(
                             "/api/auth/refresh",
                             {},
                             {
                                 headers: {
-                                    "X-CSRF-Token": csrfToken
+                                    "X-CSRF-Token": token
                                 }
                             }
                         );

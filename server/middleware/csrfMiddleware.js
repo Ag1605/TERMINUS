@@ -1,29 +1,32 @@
 
 import crypto from "crypto";
 
+const isProduction = process.env.NODE_ENV === "production";
+
 const cookieOptions = {
     httpOnly: false,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-    path: "/"
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
+    path: "/",
+    maxAge: 24 * 60 * 60 * 1000
 };
 
-// Generate a CSRF token for the browser
+// Generate and issue a CSRF token
 export const issueCsrfToken = (req, res) => {
     const token = crypto.randomBytes(32).toString("hex");
 
-    res.cookie("csrfToken", token, {
-        ...cookieOptions,
-        maxAge: 24 * 60 * 60 * 1000
-    });
+    res.set("Cache-Control", "no-store");
+
+    res.cookie("csrfToken", token, cookieOptions);
 
     return res.status(200).json({
         success: true,
-        message: "CSRF token issued"
+        message: "CSRF token issued",
+        csrfToken: token
     });
 };
 
-// Validate CSRF token on requests that change data
+// Validate CSRF token for requests that modify data
 const csrfMiddleware = (req, res, next) => {
     const safeMethods = ["GET", "HEAD", "OPTIONS"];
 
@@ -57,7 +60,7 @@ const csrfMiddleware = (req, res, next) => {
         });
     }
 
-    next();
+    return next();
 };
 
 export default csrfMiddleware;
