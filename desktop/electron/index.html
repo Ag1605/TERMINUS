@@ -183,27 +183,6 @@
             background: #047857;
         }
 
-        .scan-video {
-            display: none;
-            width: 100%;
-            max-height: 260px;
-            margin-top: 14px;
-            border-radius: 10px;
-            background: #020617;
-            object-fit: cover;
-        }
-
-        .scan-video.active {
-            display: block;
-        }
-
-        .scan-help {
-            color: #94a3b8;
-            font-size: 12px;
-            line-height: 1.5;
-            margin-top: 8px;
-        }
-
         .connection-status {
             margin-top: 12px;
             font-size: 13px;
@@ -292,51 +271,18 @@
             No scheduled action
         </p>
 
-        <!-- DEVICE CONNECTION -->
-
+        <!-- DEVICE PAIRING -->
         <div class="connection-section">
-
-            <h3>🔗 Connect Device</h3>
-
-            <p class="subtitle">
-                Connect this PC to your PowerPilot account.
-            </p>
-
-            <input
-                type="url"
-                id="backendUrl"
-                value="https://terminus-3md9.onrender.com"
-                placeholder="Backend URL"
-            >
-
-            <button class="connection-btn" id="scanQrBtn" type="button">
-                Scan Pairing QR Code
-            </button>
-
-            <video id="qrVideo" class="scan-video" autoplay muted playsinline></video>
-            <p id="scanHelp" class="scan-help">
-                Use your PC camera to scan the QR code shown on your PowerPilot dashboard.
-            </p>
-            <button class="connection-btn" id="stopScanBtn" type="button" style="display:none;background:#475569;">
-                Stop Camera
-            </button>
-
-            <input
-                type="text"
-                id="pairingCode"
-                placeholder="Enter 10-character pairing code"
-                maxlength="10"
-                autocomplete="off"
-            >
-
-            <button class="connection-btn" id="connectBtn">
-                Connect Device
-            </button>
-
-            <p class="connection-status" id="connectionStatus">
-                Device not connected
-            </p>
-
+            <h3>🔗 Connect this PC</h3>
+            <p class="subtitle">Generate a QR code here, then scan it using the camera in your authenticated Terminus dashboard.</p>
+            <input type="url" id="backendUrl" value="https://terminus-3md9.onrender.com" placeholder="Backend URL">
+            <button class="connection-btn" id="startPairingBtn" type="button">Generate Pairing QR Code</button>
+            <div id="pairingQrWrap" style="display:none;text-align:center;margin-top:16px;">
+                <img id="pairingQrImage" alt="Scan this QR code from your mobile Terminus dashboard"
+                    style="width:260px;max-width:100%;padding:10px;background:#fff;border-radius:10px;">
+                <p class="scan-help">Open Terminus on your phone or tablet, choose Scan Desktop QR, and scan this code.</p>
+            </div>
+            <p class="connection-status" id="connectionStatus">Device not connected</p>
         </div>
 
     </div>
@@ -376,18 +322,10 @@
         const backendUrlInput =
             document.getElementById("backendUrl");
 
-        const pairingCodeInput =
-            document.getElementById("pairingCode");
-
-        const connectBtn =
-            document.getElementById("connectBtn");
-
-        const scanQrBtn = document.getElementById("scanQrBtn");
-        const stopScanBtn = document.getElementById("stopScanBtn");
-        const qrVideo = document.getElementById("qrVideo");
-        const scanHelp = document.getElementById("scanHelp");
-        let qrStream = null;
-        let qrScanTimer = null;
+        const startPairingBtn = document.getElementById("startPairingBtn");
+        const pairingQrWrap = document.getElementById("pairingQrWrap");
+        const pairingQrImage = document.getElementById("pairingQrImage");
+        let pairingPollTimer = null;
 
         const connectionStatus =
             document.getElementById("connectionStatus");
@@ -683,213 +621,79 @@
 
 
         // ==========================================
-        // CONNECT DEVICE
-        // ==========================================
+        // DESKTOP DISPLAYS QR; MOBILE DASHBOARD SCANS IT
 
-        // ==========================================
-        // QR CODE CAMERA SCANNER
-        // ==========================================
-
-        function stopQrScanner() {
-            if (qrScanTimer) {
-                clearInterval(qrScanTimer);
-                qrScanTimer = null;
+        function stopPairingPolling() {
+            if (pairingPollTimer) {
+                clearInterval(pairingPollTimer);
+                pairingPollTimer = null;
             }
-
-            if (qrStream) {
-                qrStream.getTracks().forEach((track) => track.stop());
-                qrStream = null;
-            }
-
-            qrVideo.srcObject = null;
-            qrVideo.classList.remove("active");
-            stopScanBtn.style.display = "none";
-            scanQrBtn.disabled = false;
-            scanQrBtn.textContent = "Scan Pairing QR Code";
         }
 
-        scanQrBtn.addEventListener("click", async () => {
+        async function checkPairingStatus() {
             try {
-                if (!("BarcodeDetector" in window)) {
-                    throw new Error(
-                        "QR scanning is not supported by this Electron version. Enter the pairing code manually."
-                    );
+                const result = await window.powerPilot.checkPairing();
+
+                if (result.status === "pending") {
+                    connectionStatus.className = "connection-status";
+                    connectionStatus.textContent = "Waiting for approval from your mobile dashboard...";
+                    return;
                 }
 
-                if (!navigator.mediaDevices?.getUserMedia) {
-                    throw new Error(
-                        "Camera access is unavailable. Enter the pairing code manually."
-                    );
+                if (result.status === "connected") {
+                    stopPairingPolling();
+                    pairingQrWrap.style.display = "none";
+                    startPairingBtn.disabled = false;
+                    startPairingBtn.textContent = "Generate New Pairing QR";
+                    connectionStatus.className = "connection-status success";
+                    connectionStatus.textContent = result.message;
+                    return;
                 }
 
-                scanQrBtn.disabled = true;
-                scanQrBtn.textContent = "Opening camera...";
-                connectionStatus.className = "connection-status";
-                connectionStatus.textContent = "Allow camera access, then point it at the dashboard QR code.";
-
-                const detector = new BarcodeDetector({
-                    formats: ["qr_code"]
-                });
-
-                qrStream = await navigator.mediaDevices.getUserMedia({
-                    audio: false,
-                    video: true
-                });
-
-                qrVideo.srcObject = qrStream;
-                qrVideo.classList.add("active");
-                stopScanBtn.style.display = "block";
-                await qrVideo.play();
-
-                scanQrBtn.textContent = "Scanning...";
-                scanQrTimer = setInterval(async () => {
-                    if (!qrVideo.videoWidth || !qrVideo.videoHeight) return;
-
-                    try {
-                        const results = await detector.detect(qrVideo);
-                        if (!results.length) return;
-
-                        const payload = JSON.parse(results[0].rawValue);
-
-                        if (
-                            payload?.type !== "powerpilot-pair" ||
-                            typeof payload.backendUrl !== "string" ||
-                            typeof payload.code !== "string" ||
-                            !/^[A-Z0-9]{10}$/.test(payload.code.toUpperCase())
-                        ) {
-                            throw new Error("This QR code is not a valid PowerPilot pairing code.");
-                        }
-
-                        const parsedBackend = new URL(payload.backendUrl);
-                        if (!["http:", "https:"].includes(parsedBackend.protocol)) {
-                            throw new Error("The QR code contains an invalid backend URL.");
-                        }
-
-                        backendUrlInput.value = payload.backendUrl;
-                        pairingCodeInput.value = payload.code.toUpperCase();
-                        stopQrScanner();
-
-                        connectionStatus.className = "connection-status success";
-                        connectionStatus.textContent = "QR scanned. Confirm by clicking Connect Device.";
-                    } catch (error) {
-                        if (error instanceof SyntaxError || error.message.includes("not a valid") || error.message.includes("invalid backend")) {
-                            stopQrScanner();
-                            connectionStatus.className = "connection-status error";
-                            connectionStatus.textContent = error.message || "Invalid PowerPilot QR code.";
-                        }
-                    }
-                }, 350);
-
+                if (result.status === "expired" || result.status === "error") {
+                    stopPairingPolling();
+                    startPairingBtn.disabled = false;
+                    connectionStatus.className = "connection-status error";
+                    connectionStatus.textContent = result.message || "Pairing session ended.";
+                }
             } catch (error) {
-                stopQrScanner();
                 connectionStatus.className = "connection-status error";
                 connectionStatus.textContent = error.message;
-                scanHelp.textContent = "If camera scanning is unavailable, use the one-time pairing code below.";
             }
-        });
+        }
 
-        stopScanBtn.addEventListener("click", () => {
-            stopQrScanner();
-            connectionStatus.textContent = "Camera stopped.";
-        });
-
-        connectBtn.addEventListener("click", async () => {
-
-            const backendUrl = backendUrlInput.value.trim();
-
-            const pairingCode = pairingCodeInput.value.trim().toUpperCase();
+        startPairingBtn.addEventListener("click", async () => {
+            stopPairingPolling();
+            pairingQrWrap.style.display = "none";
+            startPairingBtn.disabled = true;
+            startPairingBtn.textContent = "Creating QR...";
+            connectionStatus.className = "connection-status";
+            connectionStatus.textContent = "Creating a secure pairing session...";
 
             try {
-
-                if (!backendUrl || !pairingCode) {
-                    throw new Error(
-                        "Please enter backend URL and pairing code."
-                    );
-                }
-
-                if (!/^[A-Z0-9]{10}$/.test(pairingCode)) {
-                    throw new Error("Pairing code must contain 10 letters or numbers.");
-                }
-
-                let parsedURL;
-
-                try {
-                    parsedURL = new URL(backendUrl);
-                } catch {
-                    throw new Error("Please enter a valid backend URL.");
-                }
-
-                if (
-                    parsedURL.protocol !== "http:" &&
-                    parsedURL.protocol !== "https:"
-                ) {
-                    throw new Error(
-                        "Backend URL must use HTTP or HTTPS."
-                    );
-                }
-
                 checkPowerPilotAPI();
-
-                if (
-                    typeof window.powerPilot.connectDevice !== "function"
-                ) {
-                    throw new Error(
-                        "connectDevice is missing from preload.js."
-                    );
+                const result = await window.powerPilot.startPairing(backendUrlInput.value.trim());
+                if (!result?.success || !result.qrDataUrl) {
+                    throw new Error(result?.message || "Could not create pairing QR.");
                 }
 
-                connectBtn.disabled = true;
-                connectBtn.textContent = "Connecting...";
-
-                connectionStatus.className = "connection-status";
-
-                connectionStatus.textContent =
-                    "Connecting to PowerPilot server...";
-
-                const result =
-                    await window.powerPilot.pairDevice(
-                        backendUrl,
-                        pairingCode
-                    );
-
-                if (!result || result.success !== true) {
-                    throw new Error(
-                        result?.message || "Device connection failed."
-                    );
-                }
-
-                connectionStatus.className =
-                    "connection-status success";
-
-                connectionStatus.textContent =
-                    result.message || "Device connected successfully.";
-
-                // Clear the one-time pairing code after successful connection.
-                pairingCodeInput.value = "";
-                stopQrScanner();
-
+                pairingQrImage.src = result.qrDataUrl;
+                pairingQrWrap.style.display = "block";
+                startPairingBtn.textContent = "Waiting for mobile approval...";
+                connectionStatus.textContent = "Scan this QR using your authenticated mobile dashboard. Code expires in five minutes.";
+                pairingPollTimer = setInterval(checkPairingStatus, 2000);
             } catch (error) {
-
-                connectionStatus.className =
-                    "connection-status error";
-
+                startPairingBtn.disabled = false;
+                startPairingBtn.textContent = "Generate Pairing QR Code";
+                connectionStatus.className = "connection-status error";
                 connectionStatus.textContent = error.message;
-
-            } finally {
-
-                connectBtn.disabled = false;
-                connectBtn.textContent = "Connect Device";
-
             }
-
         });
 
-
-        // ==========================================
         // INITIALIZE APPLICATION
         // ==========================================
 
-        window.addEventListener("beforeunload", stopQrScanner);
+        window.addEventListener("beforeunload", stopPairingPolling);
         updateButtonText();
 
         restoreScheduledAction();

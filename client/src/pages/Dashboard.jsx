@@ -1,7 +1,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
-import QRCode from "qrcode";
 
 import { useAuth } from "../context/useAuth";
 import api from "../api/axios";
@@ -14,6 +13,10 @@ const Dashboard = () => {
     const { user, logout } = useAuth();
 
     const socketRef = useRef(null);
+    const qrVideoRef = useRef(null);
+    const qrStreamRef = useRef(null);
+    const qrScanTimerRef = useRef(null);
+    const qrProcessingRef = useRef(false);
 
     const [devices, setDevices] = useState([]);
     const [selectedDevice, setSelectedDevice] = useState("");
@@ -24,9 +27,8 @@ const Dashboard = () => {
     const [minutes, setMinutes] = useState(5);
     const [message, setMessage] = useState("");
     const [messageType, setMessageType] = useState("info");
-    const [pairingCode, setPairingCode] = useState("");
-    const [pairingQr, setPairingQr] = useState("");
-    const [creatingPairingCode, setCreatingPairingCode] = useState(false);
+    const [scanningQr, setScanningQr] = useState(false);
+    const [approvingPairing, setApprovingPairing] = useState(false);
     const [removingDevice, setRemovingDevice] = useState("");
 
     // ==========================================
@@ -77,37 +79,115 @@ const Dashboard = () => {
     }, [user, fetchDevices]);
 
     // ==========================================
-    // CREATE ONE-TIME DESKTOP PAIRING CODE
+    // SCAN AND APPROVE DESKTOP QR PAIRING
     // ==========================================
 
-    const createPairingCode = async () => {
-        setCreatingPairingCode(true);
-        setPairingCode("");
-        setPairingQr("");
+    const stopQrScanner = useCallback(() => {
+        if (qrScanTimerRef.current) {
+            clearInterval(qrScanTimerRef.current);
+            qrScanTimerRef.current = null;
+        }
+        if (qrStreamRef.current) {
+            qrStreamRef.current.getTracks().forEach((track) => track.stop());
+            qrStreamRef.current = null;
+        }
+        if (qrVideoRef.current) qrVideoRef.current.srcObject = null;
+        setScanningQr(false);
+    }, []);
+
+    useEffect(() => () => stopQrScanner(), [stopQrScanner]);
+
+    const approveScannedQr = async (rawValue) => {
+        if (qrProcessingRef.current) return;
+        qrProcessingRef.current = true;
+
         try {
-            const response = await api.post("/api/devices/pairing-code");
-            const code = response.data?.code;
-            if (!code) throw new Error("The server did not return a pairing code.");
-            const qrPayload = JSON.stringify({
-                type: "powerpilot-pair",
-                backendUrl: BACKEND_URL,
-                code
-            });
-            const qrImage = await QRCode.toDataURL(qrPayload, {
-                errorCorrectionLevel: "M",
-                margin: 2,
-                width: 260,
-                color: { dark: "#0f172a", light: "#ffffff" }
-            });
-            setPairingCode(code);
-            setPairingQr(qrImage);
-            setMessage("Scan this QR code from the PowerPilot desktop app, or enter the code manually.");
+            const payload = JSON.parse(rawValue);
+            if (
+                payload?.type !== "terminus-device-pair" ||
+                typeof payload.sessionId !== "string" ||
+                !/^[a-f0-9]{64}$/i.test(payload.sessionId) ||
+                typeof payload.backendUrl !== "string"
+            ) {
+                throw new Error("This is not a valid Terminus desktop QR code.");
+            }
+
+            const qrBackend = new URL(payload.backendUrl);
+            const configuredBackend = new URL(BACKEND_URL);
+            if (
+                qrBackend.protocol !== "https:" &&
+                !(qrBackend.protocol === "http:" && ["localhost", "127.0.0.1"].includes(qrBackend.hostname))
+            ) {
+                throw new Error("The QR code contains an insecure server address.");
+            }
+            if (qrBackend.origin !== configuredBackend.origin) {
+                throw new Error("This QR code belongs to a different Terminus server.");
+            }
+
+            const deviceName = String(payload.deviceName || "this Windows PC").slice(0, 80);
+            const confirmed = window.confirm(`Approve pairing for ${deviceName}? Only approve a PC you recognize.`);
+            if (!confirmed) {
+                qrProcessingRef.current = false;
+                return;
+            }
+
+            setApprovingPairing(true);
+            stopQrScanner();
+
+            const response = await api.post(
+                `/api/devices/pairing-sessions/${payload.sessionId}/approve`
+            );
+            setMessage(response.data?.message || `${deviceName} approved successfully.`);
             setMessageType("success");
+            await fetchDevices();
         } catch (error) {
-            setMessage(error.response?.data?.message || error.message || "Could not create pairing code.");
+            setMessage(error.response?.data?.message || error.message || "Could not approve this desktop.");
             setMessageType("error");
+            qrProcessingRef.current = false;
         } finally {
-            setCreatingPairingCode(false);
+            setApprovingPairing(false);
+        }
+    };
+
+    const startQrScanner = async () => {
+        try {
+            qrProcessingRef.current = false;
+            if (!("BarcodeDetector" in window)) {
+                throw new Error("QR scanning is not supported by this browser. Use the latest Chrome on Android or a browser with BarcodeDetector support.");
+            }
+            if (!navigator.mediaDevices?.getUserMedia) {
+                throw new Error("Camera access is unavailable. Open the dashboard over HTTPS and allow camera permission.");
+            }
+
+            const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+            const stream = await navigator.mediaDevices.getUserMedia({
+                audio: false,
+                video: { facingMode: { ideal: "environment" } }
+            });
+            qrStreamRef.current = stream;
+            setScanningQr(true);
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            if (qrVideoRef.current) {
+                qrVideoRef.current.srcObject = stream;
+                await qrVideoRef.current.play();
+            }
+
+            qrScanTimerRef.current = setInterval(async () => {
+                const video = qrVideoRef.current;
+                if (!video || !video.videoWidth || !video.videoHeight || qrProcessingRef.current) return;
+                try {
+                    const results = await detector.detect(video);
+                    if (results.length) await approveScannedQr(results[0].rawValue);
+                } catch (error) {
+                    setMessage(error.message || "Could not read QR code.");
+                    setMessageType("error");
+                    stopQrScanner();
+                }
+            }, 400);
+        } catch (error) {
+            stopQrScanner();
+            setMessage(error.message || "Could not start the camera.");
+            setMessageType("error");
         }
     };
 
@@ -376,44 +456,47 @@ const Dashboard = () => {
                 <section style={styles.card}>
                     <h2>Connect a Windows PC</h2>
                     <p style={styles.muted}>
-                        Generate a one-time code and scan the QR from the PowerPilot desktop app camera,
-                        or enter the code manually. It expires after five minutes.
+                        Open Terminus on your PC and generate its QR code. Then scan that code here to approve the connection.
                     </p>
+
                     <button
-                        onClick={createPairingCode}
-                        disabled={creatingPairingCode}
+                        type="button"
+                        onClick={startQrScanner}
+                        disabled={scanningQr || approvingPairing}
                         style={styles.secondaryButton}
                     >
-                        {creatingPairingCode ? "Generating..." : "Generate Pairing Code"}
+                        {scanningQr ? "Camera is active..." : approvingPairing ? "Approving..." : "Scan Desktop QR"}
                     </button>
-                    {pairingCode && (
-                        <div style={{ marginTop: "16px", padding: "18px", background: "#0f172a", borderRadius: "8px", textAlign: "center" }}>
-                            <div style={{ color: "#94a3b8", fontSize: "12px", marginBottom: "8px" }}>ONE-TIME PAIRING CODE</div>
-                            {pairingQr && (
-                                <img
-                                    src={pairingQr}
-                                    alt="PowerPilot one-time device pairing QR code"
-                                    style={{
-                                        display: "block",
-                                        width: "220px",
-                                        maxWidth: "100%",
-                                        height: "auto",
-                                        margin: "0 auto 14px",
-                                        padding: "8px",
-                                        background: "#ffffff",
-                                        borderRadius: "8px"
-                                    }}
-                                />
-                            )}
-                            <div style={{ fontSize: "28px", fontWeight: "bold", letterSpacing: "5px" }}>{pairingCode}</div>
+
+                    {scanningQr && (
+                        <div style={{ marginTop: "16px" }}>
+                            <video
+                                ref={qrVideoRef}
+                                muted
+                                playsInline
+                                style={{
+                                    display: "block",
+                                    width: "100%",
+                                    maxWidth: "420px",
+                                    maxHeight: "320px",
+                                    margin: "0 auto",
+                                    borderRadius: "10px",
+                                    background: "#020617",
+                                    objectFit: "cover"
+                                }}
+                            />
                             <button
-                                onClick={() => navigator.clipboard?.writeText(pairingCode)}
+                                type="button"
+                                onClick={stopQrScanner}
                                 style={{ ...styles.secondaryButton, marginTop: "12px" }}
                             >
-                                Copy Code
+                                Stop Camera
                             </button>
                         </div>
                     )}
+                    <p style={styles.muted}>
+                        Scan only a QR code displayed by your own Terminus desktop app.
+                    </p>
                 </section>
 
                 {/* DEVICES */}

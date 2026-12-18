@@ -1,45 +1,66 @@
-
 import mongoose from "mongoose";
 
 const pairingCodeSchema = new mongoose.Schema(
     {
-        userId: {
-            type: mongoose.Schema.Types.ObjectId,
-            ref: "User",
-            required: true,
-            index: true
-        },
-
-        codeHash: {
+        sessionId: {
             type: String,
             required: true,
-            unique: true
+            unique: true,
+            index: true
         },
-
+        // Retained to satisfy the unique index created by the previous pairing-code schema.
+        codeHash: {
+            type: String,
+            unique: true,
+            select: false
+        },
+        pollSecretHash: {
+            type: String,
+            required: true,
+            select: false
+        },
+        deviceId: {
+            type: String,
+            required: true
+        },
+        deviceName: {
+            type: String,
+            required: true,
+            trim: true
+        },
+        platform: {
+            type: String,
+            default: "Windows"
+        },
+        ownerId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            default: null
+        },
+        deviceTokenEncrypted: {
+            type: String,
+            default: null,
+            select: false
+        },
+        approvedAt: {
+            type: Date,
+            default: null
+        },
+        deliveredAt: {
+            type: Date,
+            default: null
+        },
         expiresAt: {
             type: Date,
             required: true
-        },
-
-        usedAt: {
-            type: Date,
-            default: null
         }
     },
-    {
-        timestamps: true
-    }
+    { timestamps: true }
 );
 
-// Automatically delete expired pairing codes
 pairingCodeSchema.index(
     { expiresAt: 1 },
     { expireAfterSeconds: 0 }
 );
 
-const PairingCode = mongoose.model(
-    "PairingCode",
-    pairingCodeSchema
-);
-
-export default PairingCode;
+export default mongoose.model("PairingCode", pairingCodeSchema);

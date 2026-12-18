@@ -1,14 +1,6 @@
 
 import crypto from "crypto";
 
-// Generate random pairing code
-export const generatePairingCode = () => {
-    return crypto
-        .randomBytes(5)
-        .toString("hex")
-        .toUpperCase();
-};
-
 // Generate device credentials
 export const generateDeviceToken = () => {
     return crypto.randomBytes(64).toString("hex");

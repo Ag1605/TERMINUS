@@ -27,11 +27,14 @@ contextBridge.exposeInMainWorld("powerPilot", {
             { backendUrl, deviceToken }
         ),
 
-    pairDevice: (backendUrl, code) =>
-        ipcRenderer.invoke(
-            "device:pair",
-            { backendUrl, code }
-        ),
+    startPairing: (backendUrl) =>
+        ipcRenderer.invoke("device:start-pairing", backendUrl),
+
+    checkPairing: () =>
+        ipcRenderer.invoke("device:check-pairing"),
+
+    cancelPairing: () =>
+        ipcRenderer.invoke("device:cancel-pairing"),
 
     getDeviceStatus: () =>
         ipcRenderer.invoke("device:get-status"),

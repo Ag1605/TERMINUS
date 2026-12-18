@@ -14,6 +14,7 @@ const fs = require("fs");
 const os = require("os");
 const crypto = require("crypto");
 const { io } = require("socket.io-client");
+const QRCode = require("qrcode");
 
 const {
     scheduleShutdown,
@@ -39,6 +40,7 @@ let deviceSocket = null;
 let socketConnectionPromise = null;
 
 let deviceStatus = "disconnected";
+let activePairingSession = null;
 
 // ==========================================
 // APPLICATION CONFIGURATION
@@ -876,18 +878,13 @@ ipcMain.handle(
 // ==========================================
 
 ipcMain.handle(
-    "device:pair",
-    async (event, data) => {
+    "device:start-pairing",
+    async (_event, backendUrlValue) => {
         try {
-            const backendUrl = String(data?.backendUrl || "").trim().replace(/\/+$/, "");
-            const code = String(data?.code || "").trim().toUpperCase();
-
-            if (!backendUrl || !code) {
-                throw new Error("Backend URL and pairing code are required.");
-            }
-
+            const backendUrl = String(backendUrlValue || "").trim().replace(/\/+$/, "");
             const parsed = new URL(backendUrl);
             const local = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+
             if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && local)) {
                 throw new Error("Use HTTPS for remote servers. HTTP is allowed only for localhost.");
             }
@@ -896,11 +893,10 @@ ipcMain.handle(
             }
 
             const deviceId = crypto.randomUUID();
-            const response = await fetch(`${backendUrl}/api/devices/pair`, {
+            const response = await fetch(`${backendUrl}/api/devices/pairing-sessions`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    code,
                     deviceId,
                     deviceName: os.hostname().slice(0, 80) || "Windows PC",
                     platform: "Windows"
@@ -909,78 +905,90 @@ ipcMain.handle(
             });
 
             const result = await response.json().catch(() => ({}));
-            if (!response.ok || !result.success || !result.deviceToken) {
-                throw new Error(result.message || `Pairing failed (HTTP ${response.status}).`);
+            if (!response.ok || !result.success || !result.sessionId || !result.pollSecret) {
+                throw new Error(result.message || `Could not start pairing (HTTP ${response.status}).`);
             }
 
-            if (!safeStorage.isEncryptionAvailable()) {
-                throw new Error("Secure storage is unavailable on this computer.");
-            }
+            const qrPayload = JSON.stringify({
+                type: "terminus-device-pair",
+                backendUrl,
+                sessionId: result.sessionId,
+                deviceName: os.hostname().slice(0, 80) || "Windows PC"
+            });
 
-            saveDeviceConfig(backendUrl, result.deviceToken);
-            startHeartbeat();
-            await connectDeviceSocket();
+            const qrDataUrl = await QRCode.toDataURL(qrPayload, {
+                errorCorrectionLevel: "M",
+                margin: 2,
+                width: 300,
+                color: { dark: "#0f172a", light: "#ffffff" }
+            });
 
-            return {
-                success: true,
-                message: `Paired successfully: ${result.device?.deviceName || "This PC"}`,
-                device: result.device
+            activePairingSession = {
+                backendUrl,
+                sessionId: result.sessionId,
+                pollSecret: result.pollSecret,
+                expiresAt: Date.now() + Number(result.expiresInSeconds || 300) * 1000
             };
+
+            return { success: true, qrDataUrl, expiresInSeconds: Number(result.expiresInSeconds || 300) };
         } catch (error) {
-            console.error("Device pairing failed:", error.message);
+            console.error("Could not start pairing:", error.message);
             return { success: false, message: error.message };
         }
     }
 );
 
-ipcMain.handle(
-    "device:connect",
-    async (event, data) => {
-        try {
-            const validated = validateDeviceConnection(
-                data?.backendUrl,
-                data?.deviceToken
-            );
+ipcMain.handle("device:check-pairing", async () => {
+    try {
+        const pairing = activePairingSession;
+        if (!pairing) return { success: false, status: "idle", message: "No active pairing session." };
 
-            if (!safeStorage.isEncryptionAvailable()) {
-                throw new Error(
-                    "Secure storage is unavailable on this computer."
-                );
-            }
-
-            // Save encrypted credentials.
-            saveDeviceConfig(
-                validated.backendUrl,
-                validated.deviceToken
-            );
-
-            // Start REST heartbeat.
-            startHeartbeat();
-
-            // Connect to Socket.IO.
-            await connectDeviceSocket();
-
-            return {
-                success: true,
-                status: deviceStatus,
-                message: "PowerPilot device connected successfully."
-            };
-
-        } catch (error) {
-            console.error(
-                "Device connection failed:",
-                error.message
-            );
-
-            return {
-                success: false,
-                message: error.message
-            };
+        if (Date.now() >= pairing.expiresAt) {
+            activePairingSession = null;
+            return { success: false, status: "expired", message: "QR code expired. Generate a new one." };
         }
-    }
-);
 
-// Return current device status.
+        const response = await fetch(
+            `${pairing.backendUrl}/api/devices/pairing-sessions/${encodeURIComponent(pairing.sessionId)}/poll`,
+            {
+                headers: { "X-Pairing-Secret": pairing.pollSecret },
+                signal: AbortSignal.timeout(10000)
+            }
+        );
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            if (response.status === 404) {
+                activePairingSession = null;
+                return { success: false, status: "expired", message: result.message || "Pairing session expired." };
+            }
+            throw new Error(result.message || `Pairing check failed (HTTP ${response.status}).`);
+        }
+
+        if (result.status === "pending") return { success: true, status: "pending" };
+        if (result.status !== "approved" || !result.deviceToken) {
+            throw new Error("The server returned an invalid pairing response.");
+        }
+
+        if (!safeStorage.isEncryptionAvailable()) throw new Error("Secure storage is unavailable on this computer.");
+
+        saveDeviceConfig(pairing.backendUrl, result.deviceToken);
+        activePairingSession = null;
+        startHeartbeat();
+        await connectDeviceSocket();
+
+        return { success: true, status: "connected", message: `Connected successfully: ${result.device?.deviceName || "This PC"}` };
+    } catch (error) {
+        console.error("Pairing status check failed:", error.message);
+        return { success: false, status: "error", message: error.message };
+    }
+});
+
+ipcMain.handle("device:cancel-pairing", () => {
+    activePairingSession = null;
+    return { success: true };
+});
+
 ipcMain.handle(
     "device:get-status",
     () => {
